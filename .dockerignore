@@ -1,0 +1,16 @@
+node_modules
+**/node_modules
+.next
+**/.next
+.medusa
+**/.medusa
+.git
+.env
+.env.*
+!.env.example
+.playwright-cli
+app/
+hooks/
+lib/
+tsconfig.tsbuildinfo
+*.log

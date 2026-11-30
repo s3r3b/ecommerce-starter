@@ -1,0 +1,6 @@
+{
+  "name": "ECOMMERCE-STARTER",
+  "description": "Production-ready Next.js App Router + Medusa.js v2 reusable e-commerce starter template with PostgreSQL, Stripe test mode, and Docker Compose.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
