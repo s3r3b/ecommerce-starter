@@ -137,6 +137,9 @@ export default defineConfig({
     ...redisModules,
     notificationModule,
     {
+      resolve: "./src/modules/account-verification",
+    },
+    {
       resolve: "./src/modules/newsletter",
     },
     ...(paymentProviders.length > 0

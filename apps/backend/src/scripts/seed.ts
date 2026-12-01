@@ -177,9 +177,8 @@ export default async function seedDemoData({ container }: ExecArgs) {
   } else {
     const existingRates = await taxModuleService.listTaxRates({
       tax_region_id: existingTaxRegions[0].id,
-      is_default: true,
     })
-    const defaultRate = existingRates[0]
+    const defaultRate = existingRates.find((taxRate) => taxRate.is_default)
     if (defaultRate && defaultRate.rate !== taxConfig.defaultRate) {
       await updateTaxRatesWorkflow(container).run({
         input: {
@@ -563,12 +562,14 @@ export default async function seedDemoData({ container }: ExecArgs) {
           {
             code: "TEST10",
             type: "standard",
+            status: "active",
             is_automatic: false,
             application_method: {
               type: "percentage",
               value: 10,
               target_type: "items",
               allocation: "each",
+              max_quantity: 100,
             },
           },
         ],

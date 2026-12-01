@@ -44,6 +44,7 @@ interface AccountContextValue {
   isSessionLoading: boolean
   isAuthenticating: boolean
   authError: string | null
+  authNotice: string | null
   login: (email: string, password: string) => Promise<boolean>
   register: (input: {
     email: string
@@ -88,6 +89,7 @@ export function StorefrontProviders({
   const [isSessionLoading, setIsSessionLoading] = useState(initialBackendReachable !== false)
   const [isAuthenticating, setIsAuthenticating] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
+  const [authNotice, setAuthNotice] = useState<string | null>(null)
 
   useEffect(() => {
     if (initialBackendReachable === false) {
@@ -250,6 +252,7 @@ export function StorefrontProviders({
   const login = useCallback(async (email: string, password: string): Promise<boolean> => {
     setIsAuthenticating(true)
     setAuthError(null)
+    setAuthNotice(null)
     const res = await loginCustomerAccount({ email, password })
     setIsAuthenticating(false)
     if (!res.ok) {
@@ -270,12 +273,19 @@ export function StorefrontProviders({
     }): Promise<boolean> => {
       setIsAuthenticating(true)
       setAuthError(null)
+      setAuthNotice(null)
       const res = await registerCustomerAccount(input)
       setIsAuthenticating(false)
       if (!res.ok) {
         setAuthError(res.message)
         return false
       }
+      if (!res.data.authenticated) {
+        setCustomer(null)
+        setAuthNotice(res.data.message)
+        return true
+      }
+
       setCustomer(res.data.customer)
       return true
     },
@@ -286,6 +296,7 @@ export function StorefrontProviders({
     await logoutCustomerAccount()
     setCustomer(null)
     setAuthError(null)
+    setAuthNotice(null)
   }, [])
 
   const refreshProfile = useCallback(async () => {
@@ -343,6 +354,7 @@ export function StorefrontProviders({
       isSessionLoading,
       isAuthenticating,
       authError,
+      authNotice,
       login,
       register,
       logout,
@@ -354,6 +366,7 @@ export function StorefrontProviders({
       isSessionLoading,
       isAuthenticating,
       authError,
+      authNotice,
       login,
       register,
       logout,

@@ -7,6 +7,7 @@ import { ArrowRight, Eye, EyeOff } from "lucide-react"
 import { useAccount, useCart } from "@/components/providers/StorefrontProviders"
 import {
   addCustomerAddress,
+  confirmEmailVerification,
   confirmPasswordReset,
   deleteCustomerAddress,
   listCustomerOrders,
@@ -324,6 +325,8 @@ export function AccountClient() {
   const resetTokenFromUrl = searchParams.get("reset_token") || ""
   const emailFromUrl = searchParams.get("email") || ""
   const tabFromUrl = searchParams.get("tab") || searchParams.get("mode") || ""
+  const verificationTokenFromUrl = searchParams.get("verify_token") || ""
+  const verificationResultFromUrl = searchParams.get("verification") || ""
 
   const { backendReachable, error: backendError } = useCart()
   const {
@@ -331,6 +334,7 @@ export function AccountClient() {
     isSessionLoading,
     isAuthenticating,
     authError,
+    authNotice,
     login,
     register,
     logout,
@@ -353,6 +357,17 @@ export function AccountClient() {
   const [formError, setFormError] = useState<string | null>(null)
   const [formStatus, setFormStatus] = useState<string | null>(null)
   const [resetPending, setResetPending] = useState(false)
+  const [verificationToken, setVerificationToken] = useState(verificationTokenFromUrl)
+  const [verificationPending, setVerificationPending] = useState(false)
+
+  useEffect(() => {
+    if (verificationResultFromUrl === "success") {
+      setMode("login")
+      setFormStatus("Adres e-mail potwierdzony. Możesz teraz się zalogować.")
+    } else if (verificationResultFromUrl === "invalid") {
+      setFormError("Link weryfikacyjny jest nieprawidłowy lub wygasł.")
+    }
+  }, [verificationResultFromUrl])
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode)
@@ -416,14 +431,34 @@ export function AccountClient() {
     if (mode === "login") {
       await login(email, password)
     } else {
-      await register({
+      const registered = await register({
         email,
         password,
         first_name: firstName,
         last_name: lastName,
         ...(phone.trim() ? { phone: phone.trim() } : {}),
       })
+      if (registered) {
+        setMode("login")
+      }
     }
+  }
+
+  const handleVerifyEmail = async () => {
+    if (!verificationToken) return
+    setVerificationPending(true)
+    setFormError(null)
+    const result = await confirmEmailVerification(verificationToken)
+    setVerificationPending(false)
+    if (!result.ok) {
+      setFormError(result.message)
+      return
+    }
+
+    setVerificationToken("")
+    setMode("login")
+    setFormStatus("Adres e-mail potwierdzony. Możesz teraz się zalogować.")
+    window.history.replaceState(null, "", "/konto?verification=success")
   }
 
   if (!customer) {
@@ -447,6 +482,22 @@ export function AccountClient() {
 
     return (
       <div className="space-y-8">
+        {verificationToken && (
+          <section className="border border-neutral-200 bg-white p-6 rounded space-y-3">
+            <h2 className="text-lg font-semibold text-neutral-950">Potwierdź adres e-mail</h2>
+            <p className="text-sm text-neutral-600">
+              Kliknij przycisk, aby aktywować konto. Link wygasa po 24 godzinach.
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleVerifyEmail()}
+              disabled={verificationPending}
+              className="h-10 px-5 text-xs font-medium bg-neutral-950 text-white hover:bg-neutral-800 disabled:bg-neutral-400 rounded transition-colors"
+            >
+              {verificationPending ? "Weryfikowanie..." : "Potwierdź adres e-mail"}
+            </button>
+          </section>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
           <section
             aria-label="Formularz uwierzytelniania"
@@ -654,6 +705,15 @@ export function AccountClient() {
                   className="border border-red-200 bg-red-50 px-3.5 py-2.5 rounded text-xs text-red-800"
                 >
                   {formError || authError}
+                </div>
+              )}
+
+              {authNotice && (
+                <div
+                  role="status"
+                  className="border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 rounded text-xs text-neutral-800"
+                >
+                  {authNotice}
                 </div>
               )}
 

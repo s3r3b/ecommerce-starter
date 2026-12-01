@@ -62,8 +62,16 @@ export async function registerCustomerAccount(input: {
   first_name: string
   last_name: string
   phone?: string
-}): Promise<MedusaResult<{ authenticated: boolean; customer: StoreCustomer }>> {
-  return bffRequest<{ authenticated: boolean; customer: StoreCustomer }>("/api/auth/session", {
+}): Promise<
+  MedusaResult<
+    | { authenticated: true; customer: StoreCustomer }
+    | { authenticated: false; verificationRequired: true; email: string; message: string }
+  >
+> {
+  return bffRequest<
+    | { authenticated: true; customer: StoreCustomer }
+    | { authenticated: false; verificationRequired: true; email: string; message: string }
+  >("/api/auth/session", {
     method: "POST",
     body: {
       action: "register",
@@ -93,6 +101,15 @@ export async function loginCustomerAccount(input: {
 export async function logoutCustomerAccount(): Promise<MedusaResult<{ authenticated: boolean }>> {
   return bffRequest<{ authenticated: boolean }>("/api/auth/session", {
     method: "DELETE",
+  })
+}
+
+export async function confirmEmailVerification(
+  token: string
+): Promise<MedusaResult<{ verified: boolean }>> {
+  return bffRequest<{ verified: boolean }>("/api/auth/verify-email", {
+    method: "POST",
+    body: { token },
   })
 }
 

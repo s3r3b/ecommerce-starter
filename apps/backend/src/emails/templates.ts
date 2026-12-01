@@ -199,6 +199,43 @@ export function buildCustomerWelcomeEmail(
   }
 }
 
+export function buildCustomerEmailVerificationEmail(
+  input: {
+    email: string
+    firstName?: string | null
+    token: string
+  },
+  branding: EmailBranding = getEmailBranding()
+): RenderedEmailTemplate {
+  const greetingName = input.firstName?.trim() || "Kliencie"
+  const verificationUrl = `${branding.storeUrl}/konto?verify_token=${encodeURIComponent(input.token)}`
+  const subject = `[${branding.storeName}] Potwierdź adres e-mail`
+
+  const html = wrapNeutralLayout(
+    branding,
+    "Potwierdź adres e-mail",
+    `<p>Cześć ${escapeHtml(greetingName)},</p>
+     <p>Potwierdź adres e-mail ${escapeHtml(input.email)}, aby aktywować konto klienta.</p>
+     <p><a href="${escapeHtml(verificationUrl)}" style="display:inline-block;padding:10px 18px;background:#111111;color:#ffffff;text-decoration:none;font-size:13px;">Potwierdź adres e-mail</a></p>
+     <p style="color:#525252;font-size:12px;">Link wygaśnie za 24 godziny. Jeśli nie zakładałeś konta, zignoruj tę wiadomość.</p>`
+  )
+
+  return {
+    templateId: "customer-email-verification",
+    subject,
+    html,
+    text: `Potwierdź adres e-mail, aby aktywować konto: ${verificationUrl}`,
+    data: {
+      subject,
+      email: input.email,
+      first_name: greetingName,
+      verification_url: verificationUrl,
+      store_name: branding.storeName,
+      html,
+    },
+  }
+}
+
 export function buildPasswordResetEmail(
   input: {
     email: string

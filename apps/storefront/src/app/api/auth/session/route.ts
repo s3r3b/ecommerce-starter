@@ -110,15 +110,59 @@ export async function POST(req: Request) {
       token,
     })
 
+    let customer: unknown
     if (!customerRes.ok) {
+      if (customerRes.status === 401) {
+        const createCustomerRes = await medusaServerFetch<{ customer: unknown }>("/store/customers", {
+          method: "POST",
+          token,
+          body: { email: parsed.data.email },
+        })
+
+        if (!createCustomerRes.ok) {
+          return NextResponse.json(
+            { message: createCustomerRes.message, reason: createCustomerRes.reason },
+            { status: mapMedusaFailureStatus(createCustomerRes) }
+          )
+        }
+        customer = createCustomerRes.data.customer
+      } else {
+        return NextResponse.json(
+          { message: customerRes.message, reason: customerRes.reason },
+          { status: mapMedusaFailureStatus(customerRes) }
+        )
+      }
+    } else {
+      customer = customerRes.data.customer
+    }
+
+    const verificationStatus = await medusaServerFetch<{ verified: boolean }>(
+      "/store/account-verification",
+      { method: "GET", token }
+    )
+    if (!verificationStatus.ok) {
       return NextResponse.json(
-        { message: customerRes.message, reason: customerRes.reason },
-        { status: mapMedusaFailureStatus(customerRes) }
+        { message: verificationStatus.message, reason: verificationStatus.reason },
+        { status: mapMedusaFailureStatus(verificationStatus) }
+      )
+    }
+
+    if (!verificationStatus.data.verified) {
+      const emailRes = await medusaServerFetch<{ sent: boolean; verified: boolean }>(
+        "/store/account-verification",
+        { method: "POST", token }
+      )
+      const message = emailRes.ok
+        ? "Potwierdź adres e-mail. Wysłaliśmy link weryfikacyjny."
+        : emailRes.message
+      return NextResponse.json(
+        { message, verificationRequired: true },
+        { status: 403 }
       )
     }
 
     const response = NextResponse.json(
-      { authenticated: true, customer: customerRes.data.customer },
+      { authenticated: true, customer },
       { status: 200 }
     )
     response.headers.set("Set-Cookie", buildAuthCookieHeader(token, secure))
@@ -181,12 +225,26 @@ export async function POST(req: Request) {
   })
 
   const finalToken = loginRes.ok && loginRes.data.token ? loginRes.data.token : regToken
-  const response = NextResponse.json(
-    { authenticated: true, customer: createCustomerRes.data.customer },
+  const verificationRes = await medusaServerFetch<{ sent: boolean; verified: boolean }>(
+    "/store/account-verification",
+    { method: "POST", token: finalToken }
+  )
+  if (!verificationRes.ok) {
+    return NextResponse.json(
+      { message: verificationRes.message, reason: verificationRes.reason },
+      { status: mapMedusaFailureStatus(verificationRes) }
+    )
+  }
+
+  return NextResponse.json(
+    {
+      authenticated: false,
+      verificationRequired: true,
+      email: parsed.data.email,
+      message: "Konto utworzone. Kliknij link wysłany na podany adres e-mail, aby je aktywować.",
+    },
     { status: 201 }
   )
-  response.headers.set("Set-Cookie", buildAuthCookieHeader(finalToken, secure))
-  return response
 }
 
 export async function DELETE(req: Request) {

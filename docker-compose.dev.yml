@@ -19,7 +19,7 @@ services:
     environment:
       NODE_ENV: development
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-medusa_dev_password}
-      DATABASE_URL: postgres://${POSTGRES_USER:-medusa}:${POSTGRES_PASSWORD:-medusa_dev_password}@postgres:5432/${POSTGRES_DB:-medusa_store}
+      DATABASE_URL: postgres://${POSTGRES_USER:-medusa}:${POSTGRES_PASSWORD:-medusa_dev_password}@postgres:5432/${POSTGRES_DB:-medusa_store}?sslmode=disable
       REDIS_PASSWORD: ${REDIS_PASSWORD:-medusa_dev_redis_password}
       REDIS_URL: redis://:${REDIS_PASSWORD:-medusa_dev_redis_password}@redis:6379
       NOTIFICATION_PROVIDER: ${NOTIFICATION_PROVIDER:-local}

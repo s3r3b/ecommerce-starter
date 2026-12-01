@@ -33,4 +33,4 @@ RUN mkdir -p static .medusa/server/static && chown -R medusa:nodejs static .medu
 USER medusa
 EXPOSE 9000
 
-CMD ["sh", "-c", "npx medusa db:migrate && cd .medusa/server && npx medusa start"]
+CMD ["sh", "-c", "npx medusa db:migrate && npx medusa start"]
