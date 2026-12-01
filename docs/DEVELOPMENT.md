@@ -3,21 +3,18 @@
 ## Polecenia monorepo
 
 ```bash
-# Instalacja wszystkich zależności
-pnpm install
+# Instalacja wszystkich zależności zgodnie z lockfile
+pnpm install --frozen-lockfile
 
 # Synchronizacja plików środowiskowych
 pnpm setup
 
-# Równoległe uruchomienie backendu (9000) i storefrontu (3000)
-pnpm dev:all
-
-# Oddzielne uruchomienie
-pnpm dev:backend
-pnpm dev:storefront
+# Uruchomienie Docker dev (PostgreSQL i Redis bindowane tylko do 127.0.0.1)
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
 # Sprawdzenie typów oraz lint
 pnpm typecheck
+pnpm --filter @ecommerce-starter/backend typecheck
 pnpm lint
 
 # Budowanie produkcyjne
@@ -38,15 +35,15 @@ pnpm test:backend
 ```
 
 ### Testy End-to-End (Playwright)
-Wymagają działającego PostgreSQL (oraz opcjonalnie Redis), zseedowanego backendu Medusa (`localhost:9000`) i storefrontu (`localhost:3000`):
+Wymagają działającego PostgreSQL, zseedowanego backendu Medusa (`localhost:9000`) i storefrontu (`localhost:3000`). Ustaw `MEDUSA_ADMIN_EMAIL` i `MEDUSA_ADMIN_PASSWORD`, aby zweryfikować zamówienie także w Admin API:
 ```bash
 pnpm test:e2e
 ```
 
-## Rozszerzanie backendu Medusa v2
+## Potok CI (GitHub Actions)
 
-- **Własne endpointy API**: `apps/backend/src/api/store/...` (np. `/store/health`, `/store/validate-checkout`, `/store/newsletter`) lub `apps/backend/src/api/admin/...`
-- **Workflows**: `apps/backend/src/workflows/...`
-- **Subskrybenci zdarzeń**: `apps/backend/src/subscribers/...` (`order-placed`, `order-status-updated`, `shipment-created`, `customer-created`, `password-reset`)
-- **Szablony powiadomień e-mail**: `apps/backend/src/emails/templates.ts`
-- **Moduły domenowe**: `apps/backend/src/modules/...` (rejestrowane w `apps/backend/medusa-config.ts`)
+Workflow `.github/workflows/ci.yml` przy każdym pushu i pull requeście uruchamia:
+1. `pnpm install --frozen-lockfile`
+2. Typecheck storefrontu i backendu oraz ESLint
+3. Testy jednostkowe i backendowe oraz buildy Next.js + Medusa v2
+4. Smoke-test migracji i seeda na kontenerach PostgreSQL 16 + Redis 7

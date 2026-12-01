@@ -4,6 +4,7 @@ import {
   createApiKeysWorkflow,
   createCollectionsWorkflow,
   createInventoryLevelsWorkflow,
+  createPricePreferencesWorkflow,
   createProductCategoriesWorkflow,
   createProductsWorkflow,
   createPromotionsWorkflow,
@@ -15,7 +16,9 @@ import {
   createTaxRegionsWorkflow,
   linkSalesChannelsToApiKeyWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
+  updatePricePreferencesWorkflow,
   updateStoresWorkflow,
+  updateTaxRatesWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { getPolishTaxConfig } from "../lib/config-helpers"
 
@@ -31,6 +34,7 @@ export default async function seedDemoData({ container }: ExecArgs) {
   const productModuleService = container.resolve(Modules.PRODUCT)
   const promotionModuleService = container.resolve(Modules.PROMOTION)
   const apiKeyModuleService = container.resolve(Modules.API_KEY)
+  const pricingModuleService = container.resolve(Modules.PRICING)
   const taxModuleService = container.resolve(Modules.TAX)
   const stockLocationModuleService = container.resolve(Modules.STOCK_LOCATION)
 
@@ -119,7 +123,40 @@ export default async function seedDemoData({ container }: ExecArgs) {
     }
   }
 
-  // 4. Tax Region: PL (jawnie konfigurowalna stawka)
+  // 3b. Price Preferences (Apply MEDUSA_TAX_INCLUSIVE for Polska region & PLN currency)
+  const priceTargets: Array<{ attribute: "region_id" | "currency_code"; value: string }> = [
+    { attribute: "region_id", value: polandRegion.id },
+    { attribute: "currency_code", value: "pln" },
+  ]
+  for (const target of priceTargets) {
+    const existingPrefs = await pricingModuleService.listPricePreferences({
+      attribute: target.attribute,
+      value: target.value,
+    })
+    if (existingPrefs.length === 0) {
+      await createPricePreferencesWorkflow(container).run({
+        input: [
+          {
+            attribute: target.attribute,
+            value: target.value,
+            is_tax_inclusive: taxConfig.isTaxInclusive,
+          },
+        ],
+      })
+    } else if (existingPrefs[0].is_tax_inclusive !== taxConfig.isTaxInclusive) {
+      await updatePricePreferencesWorkflow(container).run({
+        input: {
+          selector: { id: existingPrefs[0].id },
+          update: { is_tax_inclusive: taxConfig.isTaxInclusive },
+        },
+      })
+    }
+  }
+  logger.info(
+    `[Seed] Ustawiono preferencję cenową VAT inclusive=${taxConfig.isTaxInclusive} dla regionu Polska i waluty PLN`
+  )
+
+  // 4. Tax Region: PL (jawnie konfigurowalna i aktualizowana stawka)
   const existingTaxRegions = await taxModuleService.listTaxRegions({
     country_code: taxConfig.countryCode,
   })
@@ -137,6 +174,25 @@ export default async function seedDemoData({ container }: ExecArgs) {
       ],
     })
     logger.info(`[Seed] Utworzono region podatkowy PL ze stawką ${taxConfig.defaultRate}%`)
+  } else {
+    const existingRates = await taxModuleService.listTaxRates({
+      tax_region_id: existingTaxRegions[0].id,
+      is_default: true,
+    })
+    const defaultRate = existingRates[0]
+    if (defaultRate && defaultRate.rate !== taxConfig.defaultRate) {
+      await updateTaxRatesWorkflow(container).run({
+        input: {
+          selector: { id: defaultRate.id },
+          update: {
+            rate: taxConfig.defaultRate,
+            code: `VAT_${taxConfig.defaultRate}`,
+            name: `Stawka bazowa VAT ${taxConfig.defaultRate}% (konfigurowalna)`,
+          },
+        },
+      })
+      logger.info(`[Seed] Zaktualizowano stawkę bazową VAT dla PL na ${taxConfig.defaultRate}%`)
+    }
   }
 
   // 5. Stock Location (Magazyn Główny Polska)

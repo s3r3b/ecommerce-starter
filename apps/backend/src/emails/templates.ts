@@ -231,3 +231,37 @@ export function buildPasswordResetEmail(
     },
   }
 }
+
+export function buildNewsletterSubscriptionEmail(
+  input: {
+    email: string
+    unsubscribeToken: string
+  },
+  branding: EmailBranding = getEmailBranding()
+): RenderedEmailTemplate {
+  const unsubscribeUrl = `${branding.storeUrl}/newsletter/wypisz?token=${encodeURIComponent(input.unsubscribeToken)}`
+  const subject = `[${branding.storeName}] Potwierdzenie zapisu do newslettera`
+
+  const html = wrapNeutralLayout(
+    branding,
+    "Potwierdzenie zapisu do newslettera",
+    `<p>Dziękujemy za zapisanie adresu ${escapeHtml(input.email)} do newslettera ${escapeHtml(branding.storeName)}.</p>
+     <p>Możesz w każdej chwili wycofać zgodę i zrezygnować z subskrypcji:</p>
+     <p><a href="${escapeHtml(unsubscribeUrl)}" style="display:inline-block;padding:10px 18px;background:#111111;color:#ffffff;text-decoration:none;font-size:13px;">Wypisz się z newslettera</a></p>`
+  )
+
+  return {
+    templateId: process.env.SENDGRID_TEMPLATE_NEWSLETTER || "newsletter-subscribed",
+    subject,
+    html,
+    text: `Zapisano adres ${input.email} do newslettera ${branding.storeName}. Link rezygnacji: ${unsubscribeUrl}`,
+    data: {
+      subject,
+      email: input.email,
+      unsubscribe_url: unsubscribeUrl,
+      store_name: branding.storeName,
+      html,
+    },
+  }
+}
+

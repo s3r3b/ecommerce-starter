@@ -4,35 +4,25 @@
 
 - Docker Engine + Docker Compose v2
 - Otwarte porty `80` i `443` (ruch HTTP/HTTPS przez Nginx lub Traefik)
-- Skonfigurowane rekordy DNS:
-  - `sklepklienta.pl` → IP serwera (storefront)
-  - `api.sklepklienta.pl` → IP serwera (backend + Medusa Admin)
+- Skonfigurowane rekordy DNS (`sklepklienta.pl` → storefront, `api.sklepklienta.pl` → backend)
 
 ## 2. Zmienne środowiskowe produkcji
 
-Ustaw w `.env` na serwerze (nigdy w Git):
+Wygeneruj bazowy `.env` poleceniem `bash infrastructure/scripts/init-client.sh "<Nazwa>" "<slug>" "https://sklepklienta.pl"`, a następnie uzupełnij:
 - `NODE_ENV=production`
-- `POSTGRES_PASSWORD=<silne_losowe_haslo>`
-- `REDIS_URL=redis://redis:6379` (lub adres zarządzanego klastra Redis)
-- `JWT_SECRET=<min_64_znaki_hex>`
-- `COOKIE_SECRET=<min_64_znaki_hex>`
-- `MEDUSA_ADMIN_EMAIL` oraz `MEDUSA_ADMIN_PASSWORD`
+- `COMPOSE_PROJECT_NAME=<unikalny-slug-klienta>` (pozwala utrzymywać wiele odizolowanych instancji na jednym hoście)
+- `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET`, `COOKIE_SECRET`, `MEDUSA_ADMIN_PASSWORD` (unikalne, wygenerowane kryptograficznie)
 - `STORE_CORS=https://sklepklienta.pl,https://www.sklepklienta.pl`
 - `ADMIN_CORS=https://api.sklepklienta.pl`
 - `AUTH_CORS=https://sklepklienta.pl,https://api.sklepklienta.pl`
 - `NEXT_PUBLIC_MEDUSA_BACKEND_URL=https://api.sklepklienta.pl`
 - `NEXT_PUBLIC_SITE_URL=https://sklepklienta.pl`
-- `NOTIFICATION_PROVIDER=sendgrid`, `SENDGRID_API_KEY`, `SENDGRID_FROM`, `STORE_NAME`, `SUPPORT_EMAIL`
-- `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`
+- `NOTIFICATION_PROVIDER=sendgrid`, `SENDGRID_API_KEY`, `SENDGRID_FROM`, wszystkie 6 identyfikatorów `SENDGRID_TEMPLATE_*` (oraz opcjonalnie `SENDGRID_MARKETING_LIST_ID`)
+- `STORE_NAME`, `SUPPORT_EMAIL`
 
-## 3. Webhooki Stripe
+## 3. Izolacja sieciowa i uruchomienie
 
-W panelu Stripe Dashboard → Developers → Webhooks skonfiguruj endpoint produkcyjny:
-- URL: `https://api.sklepklienta.pl/hooks/payment/stripe_stripe`
-- Zdarzenia: `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.amount_capturable_updated`, `charge.refunded`
-- Skopiuj podpis (`whsec_...`) do `STRIPE_WEBHOOK_SECRET`.
-
-## 4. Budowanie i uruchomienie
+Bazowy `docker-compose.yml` nie wystawia portów PostgreSQL (`5432`) ani Redis (`6379`) na zewnątrz — ruch odbywa się wyłącznie w prywatnej sieci Dockera, Redis wymaga hasła `REDIS_PASSWORD`, a oba kontenery aplikacyjne pracują jako użytkownicy non-root (`medusa`, `nextjs`).
 
 ```bash
 docker compose up -d --build
@@ -40,30 +30,24 @@ docker compose exec backend npx medusa exec ./src/scripts/seed.ts
 docker compose exec backend pnpm create-admin
 ```
 
-Kontener `backend` automatycznie wykonuje `npx medusa db:migrate` przed startem `.medusa/server`. Kontener `storefront` uruchamia skompilowany serwer Next.js `standalone` (`node apps/storefront/server.js`) po przejściu healthchecku backendu.
-
-## 5. Reverse Proxy i SSL (Nginx + Certbot)
+## 4. Reverse Proxy i SSL (Nginx + Certbot)
 
 1. Użyj szablonu `infrastructure/nginx/default.conf`, podstawiając domeny klienta.
-2. Wygeneruj certyfikaty TLS za pomocą Certbot:
+2. Wygeneruj certyfikaty TLS:
    ```bash
    certbot --nginx -d sklepklienta.pl -d www.sklepklienta.pl -d api.sklepklienta.pl
    ```
 
-## 6. Backupy bazy danych PostgreSQL
+## 5. Backupy bazy danych PostgreSQL
 
 Uruchamiaj regularnie (np. przez `cron` codziennie o 03:00):
 ```bash
 bash infrastructure/scripts/backup-db.sh
 ```
-Kopie zapisywane są w katalogu `./backups/*.sql.gz` — zaleca się synchronizację poza serwer (np. S3 / Backblaze B2).
+Kopie zapisywane są w katalogu `./backups/*.sql.gz` (wykluczonym w `.gitignore`). W produkcji szyfruj kopie (np. `age` lub `gpg`) i przesyłaj poza serwer (S3 / Backblaze B2).
 
-## 7. Monitoring i aktualizacje
+## 6. Monitoring, CI i aktualizacje
 
-- Healthcheck backendu: `GET https://api.sklepklienta.pl/health` oraz `GET https://api.sklepklienta.pl/store/health` (zwraca stan modułów Redis, Notification i Stripe).
+- Healthcheck backendu: `GET https://api.sklepklienta.pl/health` oraz `GET https://api.sklepklienta.pl/store/health`
 - Healthcheck storefrontu: `GET https://sklepklienta.pl/api/health`
-- Aktualizacja instancji:
-  ```bash
-  git pull origin main
-  docker compose up -d --build
-  ```
+- Automatyczna weryfikacja zmian: `.github/workflows/ci.yml`

@@ -17,6 +17,11 @@ apps/backend/.env
 apps/storefront/.env
 apps/storefront/.env.local
 
+# Backups & sensitive dumps
+backups/
+*.sql
+*.sql.gz
+
 # Logs & OS
 *.log
 npm-debug.log*

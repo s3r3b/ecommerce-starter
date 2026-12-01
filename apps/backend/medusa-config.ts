@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from "@medusajs/framework/utils"
 import {
+  assertProductionDatabaseAndRedisSecurity,
   getBackendHttpConfig,
   getNotificationConfig,
   getRedisConfig,
@@ -7,6 +8,8 @@ import {
 } from "./src/lib/config-helpers"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
+
+assertProductionDatabaseAndRedisSecurity(process.env)
 
 const httpConfig = getBackendHttpConfig(process.env)
 const stripeOptions = getStripeProviderOptions(process.env)
@@ -133,6 +136,9 @@ export default defineConfig({
   modules: [
     ...redisModules,
     notificationModule,
+    {
+      resolve: "./src/modules/newsletter",
+    },
     ...(paymentProviders.length > 0
       ? [
           {

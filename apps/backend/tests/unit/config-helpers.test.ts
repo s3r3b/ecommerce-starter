@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
+  assertProductionDatabaseAndRedisSecurity,
   getBackendHttpConfig,
   getNotificationConfig,
   getPolishTaxConfig,
@@ -10,6 +11,7 @@ import {
 } from "../../src/lib/config-helpers"
 import {
   buildCustomerWelcomeEmail,
+  buildNewsletterSubscriptionEmail,
   buildOrderConfirmationEmail,
   buildOrderStatusUpdateEmail,
   buildPasswordResetEmail,
@@ -23,7 +25,7 @@ test("normalizeCorsOrigins strips wildcards and deduplicates origins", () => {
   assert.equal(result, "http://localhost:3000,https://shop.pl")
 })
 
-test("getBackendHttpConfig throws in production when JWT_SECRET or COOKIE_SECRET is missing", () => {
+test("getBackendHttpConfig throws in production when JWT_SECRET or COOKIE_SECRET is weak or identical", () => {
   assert.throws(
     () =>
       getBackendHttpConfig({
@@ -33,6 +35,45 @@ test("getBackendHttpConfig throws in production when JWT_SECRET or COOKIE_SECRET
       } as NodeJS.ProcessEnv),
     /JWT_SECRET/
   )
+
+  assert.throws(
+    () =>
+      getBackendHttpConfig({
+        NODE_ENV: "production",
+        JWT_SECRET: "identical_secret_0123456789abcdef0123456789abcdef",
+        COOKIE_SECRET: "identical_secret_0123456789abcdef0123456789abcdef",
+      } as NodeJS.ProcessEnv),
+    /distinct/
+  )
+})
+
+test("assertProductionDatabaseAndRedisSecurity rejects default passwords and unauthenticated Redis in production", () => {
+  assert.throws(
+    () =>
+      assertProductionDatabaseAndRedisSecurity({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgres://medusa:medusa_dev_password@postgres:5432/medusa_store",
+      } as NodeJS.ProcessEnv),
+    /DATABASE_URL/
+  )
+
+  assert.throws(
+    () =>
+      assertProductionDatabaseAndRedisSecurity({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgres://medusa:Str0ngProdPass!@postgres:5432/medusa_store",
+        REDIS_URL: "redis://redis:6379",
+      } as NodeJS.ProcessEnv),
+    /Redis URLs in production must include a strong password/
+  )
+
+  assert.doesNotThrow(() =>
+    assertProductionDatabaseAndRedisSecurity({
+      NODE_ENV: "production",
+      DATABASE_URL: "postgres://medusa:Str0ngProdPass!@postgres:5432/medusa_store",
+      REDIS_URL: "redis://:Str0ngRed1sPass!@redis:6379",
+    } as NodeJS.ProcessEnv)
+  )
 })
 
 test("getRedisConfig enables all Redis modules from REDIS_URL with per-service overrides", () => {
@@ -41,16 +82,16 @@ test("getRedisConfig enables all Redis modules from REDIS_URL with per-service o
 
   const enabled = getRedisConfig({
     NODE_ENV: "production",
-    REDIS_URL: "redis://redis:6379",
-    CACHE_REDIS_URL: "redis://redis:6379/1",
+    REDIS_URL: "redis://:pass@redis:6379",
+    CACHE_REDIS_URL: "redis://:pass@redis:6379/1",
   } as NodeJS.ProcessEnv)
   assert.equal(enabled.enabled, true)
-  assert.equal(enabled.sessionRedisUrl, "redis://redis:6379")
-  assert.equal(enabled.eventsRedisUrl, "redis://redis:6379")
-  assert.equal(enabled.cacheRedisUrl, "redis://redis:6379/1")
+  assert.equal(enabled.sessionRedisUrl, "redis://:pass@redis:6379")
+  assert.equal(enabled.eventsRedisUrl, "redis://:pass@redis:6379")
+  assert.equal(enabled.cacheRedisUrl, "redis://:pass@redis:6379/1")
 })
 
-test("getNotificationConfig defaults to local provider in dev and requires SendGrid credentials when selected", () => {
+test("getNotificationConfig allows local in dev, forbids local in production, and requires SendGrid templates in production", () => {
   assert.equal(
     getNotificationConfig({ NODE_ENV: "development" } as NodeJS.ProcessEnv).mode,
     "local"
@@ -59,16 +100,35 @@ test("getNotificationConfig defaults to local provider in dev and requires SendG
     () =>
       getNotificationConfig({
         NODE_ENV: "production",
-        NOTIFICATION_PROVIDER: "sendgrid",
+        NOTIFICATION_PROVIDER: "local",
       } as NodeJS.ProcessEnv),
-    /SENDGRID_API_KEY/
+    /not allowed in production/
   )
+  assert.throws(
+    () =>
+      getNotificationConfig({
+        NODE_ENV: "production",
+        NOTIFICATION_PROVIDER: "sendgrid",
+        SENDGRID_API_KEY: "SG.test",
+        SENDGRID_FROM: "no-reply@example.com",
+      } as NodeJS.ProcessEnv),
+    /Missing production SendGrid template IDs/
+  )
+
   const sg = getNotificationConfig({
     NODE_ENV: "production",
+    NOTIFICATION_PROVIDER: "sendgrid",
     SENDGRID_API_KEY: "SG.test",
     SENDGRID_FROM: "no-reply@example.com",
+    SENDGRID_TEMPLATE_ORDER_CONFIRMATION: "d-order",
+    SENDGRID_TEMPLATE_ORDER_STATUS: "d-status",
+    SENDGRID_TEMPLATE_SHIPMENT: "d-ship",
+    SENDGRID_TEMPLATE_CUSTOMER_WELCOME: "d-welcome",
+    SENDGRID_TEMPLATE_PASSWORD_RESET: "d-reset",
+    SENDGRID_TEMPLATE_NEWSLETTER: "d-news",
   } as NodeJS.ProcessEnv)
   assert.equal(sg.mode, "sendgrid")
+  assert.equal(sg.templates?.newsletter, "d-news")
 })
 
 test("getStripeProviderOptions rejects sk_live_ keys in development", () => {
@@ -133,4 +193,10 @@ test("transactional email templates render neutral TEST STORE HTML and escape XS
     resetToken: "tok_abc",
   })
   assert.match(resetMail.html, /reset_token=tok_abc/)
+
+  const newsletterMail = buildNewsletterSubscriptionEmail({
+    email: "jan@example.com",
+    unsubscribeToken: "unsub_tok_123",
+  })
+  assert.match(newsletterMail.html, /\/newsletter\/wypisz\?token=unsub_tok_123/)
 })

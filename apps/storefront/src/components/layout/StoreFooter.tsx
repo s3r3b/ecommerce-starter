@@ -7,6 +7,7 @@ import { storefrontConfig } from "@/config"
 export function StoreFooter() {
   const { store, navigation, features } = storefrontConfig
   const [email, setEmail] = useState("")
+  const [consent, setConsent] = useState(false)
   const [newsletterStatus, setNewsletterStatus] = useState<
     "idle" | "submitting" | "error" | "submitted"
   >("idle")
@@ -19,6 +20,11 @@ export function StoreFooter() {
       setNewsletterMessage("Podaj poprawny adres e-mail.")
       return
     }
+    if (!consent) {
+      setNewsletterStatus("error")
+      setNewsletterMessage("Zaznacz wymaganą zgodę na otrzymywanie newslettera.")
+      return
+    }
 
     setNewsletterStatus("submitting")
     setNewsletterMessage(null)
@@ -27,11 +33,12 @@ export function StoreFooter() {
       const response = await fetch("/api/newsletter", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim() }),
+        body: JSON.stringify({ email: email.trim(), consent: true }),
       })
 
       const data = (await response.json().catch(() => null)) as {
         subscribed?: boolean
+        alreadySubscribed?: boolean
         message?: string
       } | null
 
@@ -45,8 +52,13 @@ export function StoreFooter() {
       }
 
       setNewsletterStatus("submitted")
-      setNewsletterMessage("Zapisano do newslettera. Wysłano wiadomość z potwierdzeniem.")
+      setNewsletterMessage(
+        data.alreadySubscribed
+          ? "Ten adres e-mail jest już zapisany do newslettera."
+          : "Zapisano do newslettera. Wysłano wiadomość z potwierdzeniem oraz linkiem rezygnacji."
+      )
       setEmail("")
+      setConsent(false)
     } catch {
       setNewsletterStatus("error")
       setNewsletterMessage("Brak połączenia z serwerem podczas zapisu do newslettera.")
@@ -110,31 +122,54 @@ export function StoreFooter() {
                 <p className="text-sm text-neutral-600">
                   Informacje o nowych produktach i aktualizacjach oferty.
                 </p>
-                <form onSubmit={handleNewsletterSubmit} className="flex gap-2" noValidate>
-                  <label htmlFor="footer-newsletter-email" className="sr-only">
-                    Adres e-mail do newslettera
+                <form onSubmit={handleNewsletterSubmit} className="space-y-2.5" noValidate>
+                  <div className="flex gap-2">
+                    <label htmlFor="footer-newsletter-email" className="sr-only">
+                      Adres e-mail do newslettera
+                    </label>
+                    <input
+                      id="footer-newsletter-email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value)
+                        if (newsletterStatus !== "idle") {
+                          setNewsletterStatus("idle")
+                          setNewsletterMessage(null)
+                        }
+                      }}
+                      placeholder="twoj@email.pl"
+                      className="flex-1 h-10 px-3 text-sm bg-white border border-neutral-300 rounded focus:outline-none focus:border-neutral-950"
+                    />
+                    <button
+                      type="submit"
+                      disabled={newsletterStatus === "submitting"}
+                      className="h-10 px-4 text-xs font-medium bg-neutral-950 text-white hover:bg-neutral-800 disabled:bg-neutral-400 rounded transition-colors whitespace-nowrap shrink-0"
+                    >
+                      {newsletterStatus === "submitting" ? "Wysyłanie..." : "Zapisz się"}
+                    </button>
+                  </div>
+                  <label className="flex items-start gap-2 text-xs text-neutral-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={consent}
+                      onChange={(e) => {
+                        setConsent(e.target.checked)
+                        if (newsletterStatus !== "idle") {
+                          setNewsletterStatus("idle")
+                          setNewsletterMessage(null)
+                        }
+                      }}
+                      className="mt-0.5 w-3.5 h-3.5 accent-neutral-950 shrink-0"
+                    />
+                    <span>
+                      Wyrażam zgodę na otrzymywanie newslettera zgodnie z{" "}
+                      <Link href="/informacje/prywatnosc" className="underline hover:text-neutral-950">
+                        polityką prywatności
+                      </Link>
+                      .
+                    </span>
                   </label>
-                  <input
-                    id="footer-newsletter-email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value)
-                      if (newsletterStatus !== "idle") {
-                        setNewsletterStatus("idle")
-                        setNewsletterMessage(null)
-                      }
-                    }}
-                    placeholder="twoj@email.pl"
-                    className="flex-1 h-10 px-3 text-sm bg-white border border-neutral-300 rounded focus:outline-none focus:border-neutral-950"
-                  />
-                  <button
-                    type="submit"
-                    disabled={newsletterStatus === "submitting"}
-                    className="h-10 px-4 text-xs font-medium bg-neutral-950 text-white hover:bg-neutral-800 disabled:bg-neutral-400 rounded transition-colors whitespace-nowrap shrink-0"
-                  >
-                    {newsletterStatus === "submitting" ? "Wysyłanie..." : "Zapisz się"}
-                  </button>
                 </form>
                 {newsletterStatus === "error" && newsletterMessage && (
                   <p className="text-xs text-red-700" role="alert">

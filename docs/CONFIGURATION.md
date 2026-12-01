@@ -4,40 +4,38 @@ Wszystkie publiczne ustawienia sklepu są zcentralizowane w katalogu `apps/store
 
 ## Pliki konfiguracyjne storefrontu (publiczne)
 
-### 1. `store.config.ts`
-- `storeName`, `companyName`, `logoText`, `logoImageUrl`, `faviconUrl`, `description`
-- `domain` — odczytywany z `NEXT_PUBLIC_SITE_URL`
-- `locale`, `defaultCountryCode`, `defaultCurrencyCode` — domyślnie `pl-PL`, `pl`, `pln`
-- `contact` — `email`, `phone`, `addressLine1`, `postalCode`, `city`, `country`, `taxIdLabel`
-- `seo` — `titleTemplate`, `defaultTitle`, `defaultDescription`
+- `store.config.ts` (`storeName`, `companyName`, `domain`, `locale`, `contact`, `seo`)
+- `theme.config.ts` (`colors`, `typography`, `layout`)
+- `navigation.config.ts` (`headerLinks`, `footerColumns`, `legalLinks`)
+- `features.config.ts` (`sections`, `commerce`, `promoBanner`)
 
-### 2. `theme.config.ts`, `navigation.config.ts`, `features.config.ts`
-- Kolory (`#RRGGBB`), fonty, układ kontenera, linki nagłówka/stopki/prawne oraz przełączniki sekcji (`hero`, `categories`, `featuredProducts`, `promoSection`, `newsletter`) i funkcji commerce.
+## Bezpieczeństwo startowe (Fail-Fast w produkcji)
 
-## Sesje klientów i BFF Auth (Storefront)
-
-Autoryzacja klientów (`/konto`) wykorzystuje server-side Route Handlers Next.js (`/api/auth/session`, `/api/auth/password-reset`, `/api/account/*`), które zapisują JWT z Medusy wyłącznie w ciasteczku **`HttpOnly`** (`_ecommerce_starter_auth`) z walidacją pochodzenia żądania (`Origin`/`Host`). Tokeny JWT nigdy nie są zapisywane w `localStorage` ani `sessionStorage`, a sesja jest zachowana po odświeżeniu przeglądarki.
+Backend w `apps/backend/src/lib/config-helpers.ts` blokuje uruchomienie w trybie `NODE_ENV=production`, jeśli:
+- `DATABASE_URL` lub `POSTGRES_PASSWORD` są puste lub zawierają wartości placeholderowe (`CHANGE_ME`, `medusa_dev_password`),
+- `JWT_SECRET` lub `COOKIE_SECRET` są słabe albo mają **identyczną** wartość,
+- skonfigurowany jest Redis bez silnego hasła uwierzytelniania (`REDIS_PASSWORD`),
+- ustawiono `NOTIFICATION_PROVIDER=local` lub brakuje kluczy SendGrid / zmiennych szablonów `SENDGRID_TEMPLATE_*`.
 
 ## Redis (Medusa v2.23.1)
 
-Konfiguracja w `apps/backend/src/lib/config-helpers.ts` oraz `apps/backend/medusa-config.ts`:
-- **Lokalny development bez Redis**: pozostaw `REDIS_URL` puste — Medusa działa w trybie in-memory bez dodatkowego serwera.
-- **Produkcja / Docker Compose**: ustaw `REDIS_URL` (np. `redis://redis:6379`). Automatycznie włącza to:
-  - `projectConfig.redisUrl` (sesje Express/Medusa),
-  - `@medusajs/medusa/event-bus-redis`,
-  - `@medusajs/medusa/workflow-engine-redis`,
-  - `@medusajs/medusa/caching` + `@medusajs/medusa/caching-redis` (z `featureFlags.caching: true`),
-  - `@medusajs/medusa/locking` + `@medusajs/medusa/locking-redis`.
-- Dla osobnych instancji Redis możesz opcjonalnie nadpisać: `EVENTS_REDIS_URL`, `WORKFLOW_REDIS_URL`, `CACHE_REDIS_URL`, `LOCKING_REDIS_URL`.
+- **Lokalny development bez Redis**: pozostaw `REDIS_URL` puste — Medusa działa w trybie in-memory.
+- **Produkcja / Docker Compose**: ustaw `REDIS_PASSWORD` oraz `REDIS_URL=redis://:<haslo>@redis:6379`. Włącza to `projectConfig.redisUrl`, `event-bus-redis`, `workflow-engine-redis`, `caching-redis` (`featureFlags.caching: true`) oraz `locking-redis`.
 
-## Powiadomienia e-mail (Medusa Notification Module)
+## Powiadomienia e-mail i moduł Newsletter (PostgreSQL)
 
-- **Development (`NOTIFICATION_PROVIDER=local`)**: domyślny lokalny provider `@medusajs/medusa/notification-local` — loguje zdarzenia bez wymaganych zewnętrznych kluczy API.
-- **Produkcja (`NOTIFICATION_PROVIDER=sendgrid`)**: `@medusajs/medusa/notification-sendgrid` z wymaganymi zmiennymi `SENDGRID_API_KEY` i `SENDGRID_FROM`.
-- Szablony w `apps/backend/src/emails/templates.ts` używają neutralnego brandingu (`STORE_NAME`, `SUPPORT_EMAIL`, `NEXT_PUBLIC_SITE_URL`) dla zdarzeń: potwierdzenie zamówienia (`order.placed`), aktualizacja statusu (`order.completed`, `order.canceled`), nadanie przesyłki (`shipment.created`), rejestracja klienta (`customer.created`), reset hasła (`auth.password_reset`) oraz zapis do newslettera (`POST /store/newsletter`).
+- **Development**: `NOTIFICATION_PROVIDER=local` loguje zdarzenia bez kluczy zewnętrznych.
+- **Produkcja**: wymagany `NOTIFICATION_PROVIDER=sendgrid`, `SENDGRID_API_KEY`, `SENDGRID_FROM` oraz realne ID dynamicznych szablonów:
+  - `SENDGRID_TEMPLATE_ORDER_CONFIRMATION`
+  - `SENDGRID_TEMPLATE_ORDER_STATUS`
+  - `SENDGRID_TEMPLATE_SHIPMENT`
+  - `SENDGRID_TEMPLATE_CUSTOMER_WELCOME`
+  - `SENDGRID_TEMPLATE_PASSWORD_RESET`
+  - `SENDGRID_TEMPLATE_NEWSLETTER`
+- **Moduł Newsletter**: subskrypcje z formularza w stopce wymagają wyraźnej zgody, zapisują się trwale w tabeli PostgreSQL `newsletter_subscription` (ze znacznikiem `consented_at` oraz unikalnym `unsubscribe_token`), wysyłają potwierdzenie z linkiem do `/newsletter/wypisz?token=...` i opcjonalnie synchronizują kontakty z SendGrid Marketing (`SENDGRID_MARKETING_LIST_ID`).
 
-## Płatności Stripe i podatki PL
+## Podatki VAT i model cen brutto/netto (`MEDUSA_TAX_INCLUSIVE`)
 
-- Backend używa `STRIPE_API_KEY` oraz `STRIPE_WEBHOOK_SECRET`; storefront używa wyłącznie spójnej zmiennej publicznej `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`.
-- Przy zmianie metody dostawy w checkoutcie inicjalizowana płatność jest resetowana, aby uniknąć rozbieżności kwoty `PaymentIntent`.
-- Parametry VAT w `apps/backend/src/lib/config-helpers.ts`: `MEDUSA_TAX_RATE_PL=23`, `MEDUSA_TAX_INCLUSIVE=true`.
+Podczas `seed.ts`:
+- `MEDUSA_TAX_INCLUSIVE` (`true` / `false`) tworzy lub aktualizuje rekordy `PricePreference` w module wyceny Medusy dla regionu `Polska` oraz waluty `pln`, dzięki czemu ceny kalkulowane są realnie jako brutto lub netto.
+- `MEDUSA_TAX_RATE_PL` tworzy stawkę bazową VAT PL oraz aktualizuje ją przez `updateTaxRatesWorkflow`, gdy wartość zmiennej zmieni się pomiędzy uruchomieniami seeda.

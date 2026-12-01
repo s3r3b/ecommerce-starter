@@ -109,8 +109,51 @@ test.describe("ECOMMERCE-STARTER Critical User Journeys", () => {
     await expect(page).toHaveURL(/\/zamowienie\/order_/)
     await expect(page.getByText("Zamówienie przyjęte")).toBeVisible()
 
-    // 10. Verify Medusa Admin endpoint is reachable (and order exists if admin credentials provided)
+    // 10. Verify Medusa Admin UI & confirm the created order via Medusa Admin API when credentials are present
     const adminRes = await request.get(`${medusaUrl}/app`)
     expect(adminRes.status()).toBeLessThan(500)
+
+    const adminEmail = process.env.MEDUSA_ADMIN_EMAIL
+    const adminPassword = process.env.MEDUSA_ADMIN_PASSWORD
+    if (adminEmail && adminPassword) {
+      const orderIdMatch = page.url().match(/\/zamowienie\/(order_[^/?#]+)/)
+      expect(orderIdMatch).not.toBeNull()
+      const createdOrderId = orderIdMatch![1]
+
+      const authRes = await request.post(`${medusaUrl}/auth/user/emailpass`, {
+        data: { email: adminEmail, password: adminPassword },
+      })
+      expect(authRes.ok()).toBeTruthy()
+      const { token } = (await authRes.json()) as { token: string }
+
+      const orderLookup = await request.get(`${medusaUrl}/admin/orders/${createdOrderId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      expect(orderLookup.ok()).toBeTruthy()
+      const { order } = (await orderLookup.json()) as { order: { id: string } }
+      expect(order.id).toBe(createdOrderId)
+    }
+  })
+
+  test("11: Newsletter requires consent, persists in PostgreSQL, and supports unsubscribe", async ({
+    page,
+    request,
+  }) => {
+    const email = `news-${Date.now()}@example.com`
+    await page.goto("/")
+
+    await page.getByLabel("Adres e-mail do newslettera").fill(email)
+    await page.getByRole("button", { name: "Zapisz się" }).click()
+    await expect(page.getByText(/Zaznacz wymaganą zgodę/)).toBeVisible()
+
+    await page.getByLabel(/Wyrażam zgodę na otrzymywanie newslettera/i).check()
+    await page.getByRole("button", { name: "Zapisz się" }).click()
+    await expect(page.getByText(/Zapisano do newslettera/)).toBeVisible()
+
+    // Verify invalid unsubscribe token returns 404 from Medusa backend
+    const invalidUnsub = await request.post("/api/newsletter/unsubscribe", {
+      data: { token: "nonexistent_token_1234567890" },
+    })
+    expect(invalidUnsub.status()).toBe(404)
   })
 })

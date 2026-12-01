@@ -14,18 +14,63 @@ if [ ! -f ".env" ]; then
   cp .env.example .env
 fi
 
-JWT_GENERATED=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
-COOKIE_GENERATED=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
+node -e '
+const fs = require("fs");
+const crypto = require("crypto");
 
-if command -v sed >/dev/null 2>&1; then
-  sed -i.bak "s|CHANGE_ME_GENERATE_64_CHAR_RANDOM_SECRET|${JWT_GENERATED}|" .env || true
-  sed -i.bak "s|CHANGE_ME_GENERATE_64_CHAR_RANDOM_SECRET|${COOKIE_GENERATED}|" .env || true
-  sed -i.bak "s|medusa_store|${CLIENT_SLUG//-/_}_db|g" .env || true
-  rm -f .env.bak
+const clientSlug = process.argv[1];
+const clientDomain = process.argv[2];
+const dbName = `${clientSlug.replace(/-/g, "_")}_db`;
+const pgUser = "medusa";
+const pgPort = process.env.POSTGRES_PORT || "5432";
+const redisPort = process.env.REDIS_PORT || "6379";
+
+const jwtSecret = crypto.randomBytes(32).toString("hex");
+const cookieSecret = crypto.randomBytes(32).toString("hex");
+const pgPassword = crypto.randomBytes(24).toString("hex");
+const redisPassword = crypto.randomBytes(24).toString("hex");
+const adminPassword = crypto.randomBytes(18).toString("hex");
+
+if (jwtSecret === cookieSecret) {
+  throw new Error("Generated identical secrets unexpectedly");
+}
+
+let content = fs.readFileSync(".env", "utf8");
+
+function setEnvKey(src, key, value) {
+  const regex = new RegExp(`^${key}=.*$`, "m");
+  if (regex.test(src)) {
+    return src.replace(regex, `${key}=${value}`);
+  }
+  return `${src.trimEnd()}\n${key}=${value}\n`;
+}
+
+content = setEnvKey(content, "COMPOSE_PROJECT_NAME", clientSlug);
+content = setEnvKey(content, "POSTGRES_DB", dbName);
+content = setEnvKey(content, "POSTGRES_PASSWORD", pgPassword);
+content = setEnvKey(content, "DATABASE_URL", `postgres://${pgUser}:${pgPassword}@localhost:${pgPort}/${dbName}`);
+content = setEnvKey(content, "REDIS_PASSWORD", redisPassword);
+content = setEnvKey(content, "REDIS_URL", `redis://:${redisPassword}@localhost:${redisPort}`);
+content = setEnvKey(content, "JWT_SECRET", jwtSecret);
+content = setEnvKey(content, "COOKIE_SECRET", cookieSecret);
+content = setEnvKey(content, "MEDUSA_ADMIN_PASSWORD", adminPassword);
+content = setEnvKey(content, "NEXT_PUBLIC_SITE_URL", clientDomain);
+
+fs.writeFileSync(".env", content, "utf8");
+' "${CLIENT_SLUG}" "${CLIENT_DOMAIN}"
+
+if [ -d "apps/backend" ] && [ -f "apps/backend/.env" ]; then
+  cp .env apps/backend/.env
+  echo "[OK] Synchronized apps/backend/.env"
 fi
 
-echo "[OK] Generated unique JWT_SECRET and COOKIE_SECRET in .env"
-echo "[OK] Configured database name: ${CLIENT_SLUG//-/_}_db"
+if [ -d "apps/storefront" ] && [ -f "apps/storefront/.env.local" ]; then
+  cp .env apps/storefront/.env.local
+  echo "[OK] Synchronized apps/storefront/.env.local"
+fi
+
+echo "[OK] Generated distinct JWT_SECRET, COOKIE_SECRET, POSTGRES_PASSWORD, REDIS_PASSWORD, and MEDUSA_ADMIN_PASSWORD in .env"
+echo "[OK] Configured COMPOSE_PROJECT_NAME=${CLIENT_SLUG} and database name=${CLIENT_SLUG//-/_}_db"
 echo ""
 echo "Manual client branding checklist:"
 echo "1. Edit apps/storefront/src/config/store.config.ts (name, company, NIP/address, email, phone, domain: ${CLIENT_DOMAIN})"

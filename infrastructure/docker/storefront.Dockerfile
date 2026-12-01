@@ -3,9 +3,9 @@ RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
 WORKDIR /app
 
 FROM base AS deps
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml* ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/storefront/package.json ./apps/storefront/package.json
-RUN pnpm install --filter @ecommerce-starter/storefront...
+RUN pnpm install --frozen-lockfile --filter @ecommerce-starter/storefront...
 
 FROM base AS builder
 ARG NEXT_PUBLIC_MEDUSA_BACKEND_URL=http://localhost:9000

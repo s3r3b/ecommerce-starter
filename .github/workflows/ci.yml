@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Typecheck, Lint, Tests & Builds
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck storefront and root
+        run: pnpm typecheck
+
+      - name: Typecheck Medusa backend
+        run: pnpm --filter @ecommerce-starter/backend typecheck
+
+      - name: Lint workspace
+        run: pnpm lint
+
+      - name: Run unit tests
+        run: pnpm test
+
+      - name: Run backend integration & config tests
+        run: pnpm test:backend
+
+      - name: Build Next.js storefront
+        env:
+          NEXT_PUBLIC_MEDUSA_BACKEND_URL: http://localhost:9000
+          NEXT_PUBLIC_SITE_URL: http://localhost:3000
+        run: pnpm build:storefront
+
+      - name: Build Medusa v2 backend
+        env:
+          NODE_ENV: development
+          DATABASE_URL: postgres://medusa:ci_password@localhost:5432/medusa_store
+        run: pnpm build:backend
+
+  integration-db:
+    name: PostgreSQL + Redis Migration & Seed Smoke Check
+    runs-on: ubuntu-latest
+    needs: verify
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: medusa
+          POSTGRES_PASSWORD: ci_pg_password
+          POSTGRES_DB: medusa_store
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U medusa -d medusa_store"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Medusa DB migrations and idempotent seed
+        env:
+          NODE_ENV: development
+          DATABASE_URL: postgres://medusa:ci_pg_password@localhost:5432/medusa_store
+          REDIS_URL: redis://localhost:6379
+          JWT_SECRET: ci_jwt_secret_0123456789abcdef0123456789abcdef
+          COOKIE_SECRET: ci_cookie_secret_fedcba9876543210fedcba9876543210
+          MEDUSA_ADMIN_EMAIL: admin@example.com
+          MEDUSA_ADMIN_PASSWORD: ci_admin_password_123
+          MEDUSA_TAX_RATE_PL: 23
+          MEDUSA_TAX_INCLUSIVE: "true"
+        run: |
+          pnpm --filter @ecommerce-starter/backend db:migrate
+          pnpm seed
+          pnpm --filter @ecommerce-starter/backend create-admin

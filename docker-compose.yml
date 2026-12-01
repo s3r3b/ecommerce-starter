@@ -1,14 +1,11 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: ecommerce-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-medusa}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-medusa_dev_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
       POSTGRES_DB: ${POSTGRES_DB:-medusa_store}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -22,15 +19,14 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: ecommerce-redis
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$REDIS_PASSWORD\""]
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -42,7 +38,6 @@ services:
     build:
       context: .
       dockerfile: infrastructure/docker/backend.Dockerfile
-    container_name: ecommerce-backend
     restart: unless-stopped
     depends_on:
       postgres:
@@ -51,24 +46,34 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: ${NODE_ENV:-production}
-      DATABASE_URL: postgres://${POSTGRES_USER:-medusa}:${POSTGRES_PASSWORD:-medusa_dev_password}@postgres:5432/${POSTGRES_DB:-medusa_store}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      DATABASE_URL: postgres://${POSTGRES_USER:-medusa}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-medusa_store}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+      REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379}
       EVENTS_REDIS_URL: ${EVENTS_REDIS_URL:-}
       WORKFLOW_REDIS_URL: ${WORKFLOW_REDIS_URL:-}
       CACHE_REDIS_URL: ${CACHE_REDIS_URL:-}
       LOCKING_REDIS_URL: ${LOCKING_REDIS_URL:-}
-      JWT_SECRET: ${JWT_SECRET}
-      COOKIE_SECRET: ${COOKIE_SECRET}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      COOKIE_SECRET: ${COOKIE_SECRET:?COOKIE_SECRET must be set in .env}
       STORE_CORS: ${STORE_CORS:-http://localhost:3000}
       ADMIN_CORS: ${ADMIN_CORS:-http://localhost:9000}
       AUTH_CORS: ${AUTH_CORS:-http://localhost:3000,http://localhost:9000}
       STRIPE_API_KEY: ${STRIPE_API_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
-      NOTIFICATION_PROVIDER: ${NOTIFICATION_PROVIDER:-local}
+      NOTIFICATION_PROVIDER: ${NOTIFICATION_PROVIDER:-sendgrid}
       SENDGRID_API_KEY: ${SENDGRID_API_KEY:-}
       SENDGRID_FROM: ${SENDGRID_FROM:-}
+      SENDGRID_TEMPLATE_ORDER_CONFIRMATION: ${SENDGRID_TEMPLATE_ORDER_CONFIRMATION:-}
+      SENDGRID_TEMPLATE_ORDER_STATUS: ${SENDGRID_TEMPLATE_ORDER_STATUS:-}
+      SENDGRID_TEMPLATE_SHIPMENT: ${SENDGRID_TEMPLATE_SHIPMENT:-}
+      SENDGRID_TEMPLATE_CUSTOMER_WELCOME: ${SENDGRID_TEMPLATE_CUSTOMER_WELCOME:-}
+      SENDGRID_TEMPLATE_PASSWORD_RESET: ${SENDGRID_TEMPLATE_PASSWORD_RESET:-}
+      SENDGRID_TEMPLATE_NEWSLETTER: ${SENDGRID_TEMPLATE_NEWSLETTER:-}
+      SENDGRID_MARKETING_LIST_ID: ${SENDGRID_MARKETING_LIST_ID:-}
       STORE_NAME: ${STORE_NAME:-TEST STORE}
       SUPPORT_EMAIL: ${SUPPORT_EMAIL:-kontakt@example.com}
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
       MEDUSA_ADMIN_EMAIL: ${MEDUSA_ADMIN_EMAIL:-admin@example.com}
       MEDUSA_ADMIN_PASSWORD: ${MEDUSA_ADMIN_PASSWORD:-}
       MEDUSA_TAX_RATE_PL: ${MEDUSA_TAX_RATE_PL:-23}
@@ -98,7 +103,6 @@ services:
         NEXT_PUBLIC_DEFAULT_CURRENCY: ${NEXT_PUBLIC_DEFAULT_CURRENCY:-pln}
         NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
         NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:-}
-    container_name: ecommerce-storefront
     restart: unless-stopped
     depends_on:
       backend:

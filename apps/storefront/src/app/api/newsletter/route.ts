@@ -4,6 +4,10 @@ import { isSameOriginRequest, mapMedusaFailureStatus, medusaServerFetch } from "
 
 const NewsletterSchema = z.object({
   email: z.string().trim().email("Podaj poprawny adres e-mail."),
+  consent: z.boolean().refine((val) => val === true, {
+    message: "Wymagana jest zgoda na otrzymywanie newslettera.",
+  }),
+  source: z.string().trim().max(64).optional(),
 })
 
 export async function POST(req: Request) {
@@ -21,14 +25,23 @@ export async function POST(req: Request) {
   const parsed = NewsletterSchema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json(
-      { message: parsed.error.issues[0]?.message || "Podaj poprawny adres e-mail." },
+      { message: parsed.error.issues[0]?.message || "Nieprawidłowe dane formularza." },
       { status: 400 }
     )
   }
 
-  const res = await medusaServerFetch<{ subscribed: boolean; email: string }>("/store/newsletter", {
+  const res = await medusaServerFetch<{
+    subscribed: boolean
+    email: string
+    alreadySubscribed?: boolean
+    marketingSynced?: boolean
+  }>("/store/newsletter", {
     method: "POST",
-    body: { email: parsed.data.email },
+    body: {
+      email: parsed.data.email,
+      consent: true,
+      source: parsed.data.source || "storefront_footer",
+    },
   })
 
   if (!res.ok) {
