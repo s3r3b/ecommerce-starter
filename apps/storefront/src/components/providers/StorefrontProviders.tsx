@@ -18,6 +18,7 @@ import {
   loginCustomerAccount,
   logoutCustomerAccount,
   registerCustomerAccount,
+  resendCustomerVerification,
 } from "@/modules/account/api"
 
 interface CartContextValue {
@@ -46,6 +47,7 @@ interface AccountContextValue {
   authError: string | null
   authNotice: string | null
   login: (email: string, password: string) => Promise<boolean>
+  resendVerification: (email: string, password: string) => Promise<boolean>
   register: (input: {
     email: string
     password: string
@@ -263,6 +265,23 @@ export function StorefrontProviders({
     return true
   }, [])
 
+  const resendVerification = useCallback(
+    async (email: string, password: string): Promise<boolean> => {
+      setIsAuthenticating(true)
+      setAuthError(null)
+      setAuthNotice(null)
+      const res = await resendCustomerVerification({ email, password })
+      setIsAuthenticating(false)
+      if (!res.ok) {
+        setAuthError(res.message)
+        return false
+      }
+      setAuthNotice(res.data.message)
+      return true
+    },
+    []
+  )
+
   const register = useCallback(
     async (input: {
       email: string
@@ -356,6 +375,7 @@ export function StorefrontProviders({
       authError,
       authNotice,
       login,
+      resendVerification,
       register,
       logout,
       refreshProfile,
@@ -368,6 +388,7 @@ export function StorefrontProviders({
       authError,
       authNotice,
       login,
+      resendVerification,
       register,
       logout,
       refreshProfile,

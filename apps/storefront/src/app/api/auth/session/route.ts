@@ -17,6 +17,11 @@ const SessionActionSchema = z.discriminatedUnion("action", [
     password: z.string().min(6, "Hasło musi mieć minimum 6 znaków."),
   }),
   z.object({
+    action: z.literal("resend-verification"),
+    email: z.string().trim().email("Podaj poprawny adres e-mail."),
+    password: z.string().min(6, "Hasło musi mieć minimum 6 znaków."),
+  }),
+  z.object({
     action: z.literal("register"),
     email: z.string().trim().email("Podaj poprawny adres e-mail."),
     password: z.string().min(6, "Hasło musi mieć minimum 6 znaków."),
@@ -76,8 +81,12 @@ export async function POST(req: Request) {
   }
 
   const secure = isHttpsRequest(req)
+  const forwardedIp =
+    req.headers.get("x-real-ip")?.trim() ||
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+  const verificationHeaders = forwardedIp ? { "x-client-ip": forwardedIp } : undefined
 
-  if (parsed.data.action === "login") {
+  if (parsed.data.action !== "register") {
     const authRes = await medusaServerFetch<{ token?: string; location?: string }>(
       "/auth/customer/emailpass",
       {
@@ -138,7 +147,7 @@ export async function POST(req: Request) {
 
     const verificationStatus = await medusaServerFetch<{ verified: boolean }>(
       "/store/account-verification",
-      { method: "GET", token }
+      { method: "GET", token, headers: verificationHeaders }
     )
     if (!verificationStatus.ok) {
       return NextResponse.json(
@@ -150,14 +159,41 @@ export async function POST(req: Request) {
     if (!verificationStatus.data.verified) {
       const emailRes = await medusaServerFetch<{ sent: boolean; verified: boolean }>(
         "/store/account-verification",
-        { method: "POST", token }
+        { method: "POST", token, headers: verificationHeaders }
       )
-      const message = emailRes.ok
-        ? "Potwierdź adres e-mail. Wysłaliśmy link weryfikacyjny."
-        : emailRes.message
+      if (parsed.data.action === "resend-verification") {
+        if (!emailRes.ok) {
+          return NextResponse.json(
+            { message: emailRes.message, reason: emailRes.reason },
+            { status: mapMedusaFailureStatus(emailRes) }
+          )
+        }
+        return NextResponse.json(
+          {
+            sent: emailRes.data.sent,
+            message: emailRes.data.sent
+              ? "Wysłaliśmy link weryfikacyjny na adres e-mail konta."
+              : "Link weryfikacyjny został wysłany wcześniej. Sprawdź pocztę.",
+          },
+          { status: 200 }
+        )
+      }
+
+      const message = !emailRes.ok
+        ? emailRes.message
+        : emailRes.data.sent
+          ? "Potwierdź adres e-mail. Wysłaliśmy link weryfikacyjny."
+          : "Link weryfikacyjny został wysłany wcześniej. Sprawdź pocztę lub spróbuj ponownie później."
       return NextResponse.json(
-        { message, verificationRequired: true },
+        { message, verificationRequired: true, emailSent: emailRes.ok && emailRes.data.sent },
         { status: 403 }
+      )
+    }
+
+    if (parsed.data.action === "resend-verification") {
+      return NextResponse.json(
+        { message: "Adres e-mail jest już potwierdzony. Zaloguj się do konta." },
+        { status: 409 }
       )
     }
 
@@ -227,21 +263,32 @@ export async function POST(req: Request) {
   const finalToken = loginRes.ok && loginRes.data.token ? loginRes.data.token : regToken
   const verificationRes = await medusaServerFetch<{ sent: boolean; verified: boolean }>(
     "/store/account-verification",
-    { method: "POST", token: finalToken }
+    { method: "POST", token: finalToken, headers: verificationHeaders }
   )
   if (!verificationRes.ok) {
     return NextResponse.json(
-      { message: verificationRes.message, reason: verificationRes.reason },
-      { status: mapMedusaFailureStatus(verificationRes) }
+      {
+        authenticated: false,
+        verificationRequired: true,
+        emailSent: false,
+        email: parsed.data.email,
+        message:
+          "Konto zostało utworzone, ale nie udało się wysłać wiadomości. Zaloguj się ponownie i użyj opcji ponownej wysyłki linku.",
+      },
+      { status: 201 }
     )
   }
 
+  const message = verificationRes.data.sent
+    ? "Konto utworzone. Kliknij link wysłany na podany adres e-mail, aby je aktywować."
+    : "Konto utworzone i oczekuje na potwierdzenie. Link został już wysłany; sprawdź pocztę."
   return NextResponse.json(
     {
       authenticated: false,
       verificationRequired: true,
+      emailSent: verificationRes.data.sent,
       email: parsed.data.email,
-      message: "Konto utworzone. Kliknij link wysłany na podany adres e-mail, aby je aktywować.",
+      message,
     },
     { status: 201 }
   )

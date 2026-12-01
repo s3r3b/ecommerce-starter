@@ -44,14 +44,16 @@ export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse)
     return
   }
 
-  const issue = await verificationService.issue(customer.id, customer.email)
+  const requestedIp = req.headers["x-client-ip"]
+  const clientIp = (Array.isArray(requestedIp) ? requestedIp[0] : requestedIp) || req.ip || "unknown"
+  const issue = await verificationService.issue(customer.id, customer.email, req.scope, clientIp)
   if (issue.verified) {
     res.status(200).json({ sent: false, verified: true })
     return
   }
   if ("retryAfterSeconds" in issue) {
     res.status(429).json({
-      message: "Link weryfikacyjny został już wysłany. Sprawdź pocztę.",
+      message: "Link został już wysłany lub osiągnięto limit wysyłek. Spróbuj ponownie później.",
       retry_after_seconds: issue.retryAfterSeconds,
     })
     return
@@ -70,7 +72,6 @@ export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse)
       html: email.html,
       text: email.text,
     })
-    await verificationService.markSent(customer.id)
   } catch (error) {
     logger.error(
       `[AccountVerification] Nie udało się wysłać maila weryfikacyjnego dla klienta ${customer.id}: ${

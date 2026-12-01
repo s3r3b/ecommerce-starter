@@ -36,6 +36,98 @@ test.describe("ECOMMERCE-STARTER Critical User Journeys", () => {
     page,
   }) => {
     const uniqueEmail = `e2e-${Date.now()}@example.com`
+    let verificationToken = ""
+    let emailVerified = false
+    let authenticated = false
+    const testMailProvider = {
+      sendVerificationEmail() {
+        verificationToken = `test-verification-${Date.now()}`
+      },
+    }
+
+    await page.route("**/api/auth/session", async (route) => {
+      const request = route.request()
+      if (request.method() === "GET") {
+        authenticated = Boolean(
+          request.headers().cookie?.includes("_ecommerce_starter_auth=test-token") &&
+            emailVerified
+        )
+        await route.fulfill({
+          status: 200,
+          json: {
+            authenticated,
+            customer: authenticated ? { id: "cus_e2e", email: uniqueEmail } : null,
+          },
+        })
+        return
+      }
+
+      if (request.method() === "DELETE") {
+        authenticated = false
+        await route.fulfill({
+          status: 200,
+          headers: { "set-cookie": "_ecommerce_starter_auth=; Path=/; Max-Age=0; HttpOnly" },
+          json: { authenticated: false, customer: null },
+        })
+        return
+      }
+
+      const body = request.postDataJSON() as { action: string }
+      if (body.action === "register") {
+        testMailProvider.sendVerificationEmail()
+        await route.fulfill({
+          status: 201,
+          json: {
+            authenticated: false,
+            verificationRequired: true,
+            email: uniqueEmail,
+            emailSent: true,
+            message: "Konto utworzone. Kliknij link wysłany na podany adres e-mail, aby je aktywować.",
+          },
+        })
+        return
+      }
+
+      if (body.action === "resend-verification") {
+        testMailProvider.sendVerificationEmail()
+        await route.fulfill({
+          status: 200,
+          json: { sent: true, message: "Wysłaliśmy link weryfikacyjny na adres e-mail konta." },
+        })
+        return
+      }
+
+      if (!emailVerified) {
+        await route.fulfill({
+          status: 403,
+          json: {
+            message: "Potwierdź adres e-mail. Wysłaliśmy link weryfikacyjny.",
+            verificationRequired: true,
+          },
+        })
+        return
+      }
+
+      authenticated = true
+      await route.fulfill({
+        status: 200,
+        headers: {
+          "set-cookie": "_ecommerce_starter_auth=test-token; Path=/; HttpOnly; SameSite=Lax",
+        },
+        json: { authenticated: true, customer: { id: "cus_e2e", email: uniqueEmail } },
+      })
+    })
+
+    await page.route("**/api/auth/verify-email", async (route) => {
+      const body = route.request().postDataJSON() as { token: string }
+      if (body.token !== verificationToken) {
+        await route.fulfill({ status: 400, json: { message: "Nieprawidłowy token." } })
+        return
+      }
+      emailVerified = true
+      await route.fulfill({ status: 200, json: { verified: true } })
+    })
+
     await page.goto("/konto")
 
     await page.getByRole("button", { name: "Rejestracja" }).click()
@@ -45,9 +137,21 @@ test.describe("ECOMMERCE-STARTER Critical User Journeys", () => {
     await page.getByLabel("Hasło").fill("TestPassword123!")
     await page.getByRole("button", { name: "Utwórz konto" }).click()
 
+    await expect(page.getByRole("status")).toContainText("Konto utworzone")
+    await expect(page.getByRole("button", { name: "Zaloguj się" })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Wyloguj się" })).toHaveCount(0)
+    await page.getByRole("button", { name: "Ponów wysyłkę linku weryfikacyjnego" }).click()
+    await expect(page.getByRole("status")).toContainText("Wysłaliśmy link weryfikacyjny")
+
+    await page.goto(`/konto?verify_token=${encodeURIComponent(verificationToken)}`)
+    await page.getByRole("button", { name: "Potwierdź adres e-mail" }).click()
+    await expect(page.getByRole("status")).toContainText("Adres e-mail potwierdzony")
+
+    await page.getByLabel("Adres e-mail").fill(uniqueEmail)
+    await page.getByLabel("Hasło").fill("TestPassword123!")
+    await page.getByRole("button", { name: "Zaloguj się" }).click()
     await expect(page.getByText(uniqueEmail)).toBeVisible()
 
-    // Reload page to confirm HttpOnly cookie session survives full browser refresh
     await page.reload()
     await expect(page.getByText(uniqueEmail)).toBeVisible()
 

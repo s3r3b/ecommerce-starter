@@ -65,12 +65,24 @@ export async function registerCustomerAccount(input: {
 }): Promise<
   MedusaResult<
     | { authenticated: true; customer: StoreCustomer }
-    | { authenticated: false; verificationRequired: true; email: string; message: string }
+    | {
+        authenticated: false
+        verificationRequired: true
+        email: string
+        emailSent?: boolean
+        message: string
+      }
   >
 > {
   return bffRequest<
     | { authenticated: true; customer: StoreCustomer }
-    | { authenticated: false; verificationRequired: true; email: string; message: string }
+    | {
+        authenticated: false
+        verificationRequired: true
+        email: string
+        emailSent?: boolean
+        message: string
+      }
   >("/api/auth/session", {
     method: "POST",
     body: {
@@ -92,6 +104,20 @@ export async function loginCustomerAccount(input: {
     method: "POST",
     body: {
       action: "login",
+      email: input.email.trim(),
+      password: input.password,
+    },
+  })
+}
+
+export async function resendCustomerVerification(input: {
+  email: string
+  password: string
+}): Promise<MedusaResult<{ sent: boolean; message: string }>> {
+  return bffRequest<{ sent: boolean; message: string }>("/api/auth/session", {
+    method: "POST",
+    body: {
+      action: "resend-verification",
       email: input.email.trim(),
       password: input.password,
     },

@@ -134,7 +134,7 @@ export async function completeCartOrder(
 > {
   return safeMedusaCall(async () => {
     const response = await medusaSdk.store.cart.complete(cartId)
-    if (response.type === "order" && response.order) {
+    if (response.type === "order") {
       clearStoredCartId()
       return {
         completed: true as const,

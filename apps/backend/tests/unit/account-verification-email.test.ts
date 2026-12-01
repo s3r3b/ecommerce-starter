@@ -27,13 +27,13 @@ test("sendResendEmail sends the configured sender and message", async () => {
   const originalApiKey = process.env.RESEND_API_KEY
   const originalFrom = process.env.RESEND_FROM
   process.env.RESEND_API_KEY = "test-resend-key"
-  process.env.RESEND_FROM = "no-replay@example.com"
+  process.env.RESEND_FROM = "no-reply@example.com"
 
   globalThis.fetch = async (input, init) => {
     assert.equal(String(input), "https://api.resend.com/emails")
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer test-resend-key")
     assert.deepEqual(JSON.parse(String(init?.body)), {
-      from: "no-replay@example.com",
+      from: "no-reply@example.com",
       to: ["customer@example.com"],
       subject: "Confirm your email",
       html: "<p>Confirm</p>",
@@ -49,6 +49,35 @@ test("sendResendEmail sends the configured sender and message", async () => {
       html: "<p>Confirm</p>",
       text: "Confirm",
     })
+  } finally {
+    globalThis.fetch = originalFetch
+    if (originalApiKey === undefined) delete process.env.RESEND_API_KEY
+    else process.env.RESEND_API_KEY = originalApiKey
+    if (originalFrom === undefined) delete process.env.RESEND_FROM
+    else process.env.RESEND_FROM = originalFrom
+  }
+})
+
+test("sendResendEmail fails closed when sender configuration is missing", async () => {
+  const originalFetch = globalThis.fetch
+  const originalApiKey = process.env.RESEND_API_KEY
+  const originalFrom = process.env.RESEND_FROM
+  process.env.RESEND_API_KEY = "test-resend-key"
+  delete process.env.RESEND_FROM
+  globalThis.fetch = async () => {
+    throw new Error("Resend must not be called without a configured sender")
+  }
+
+  try {
+    await assert.rejects(
+      sendResendEmail({
+        to: "customer@example.com",
+        subject: "Confirm your email",
+        html: "<p>Confirm</p>",
+        text: "Confirm",
+      }),
+      /Set RESEND_API_KEY and RESEND_FROM/
+    )
   } finally {
     globalThis.fetch = originalFetch
     if (originalApiKey === undefined) delete process.env.RESEND_API_KEY

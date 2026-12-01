@@ -108,6 +108,7 @@ export async function medusaServerFetch<T>(
     body?: unknown
     token?: string
     includePublishableKey?: boolean
+    headers?: Record<string, string>
   } = {}
 ): Promise<MedusaResult<T>> {
   const baseUrl = getMedusaBackendUrl().replace(/\/+$/, "")
@@ -130,6 +131,7 @@ export async function medusaServerFetch<T>(
   if (options.token) {
     headers["Authorization"] = `Bearer ${options.token}`
   }
+  Object.assign(headers, options.headers)
 
   try {
     const response = await fetch(targetUrl, {

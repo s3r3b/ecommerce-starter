@@ -336,6 +336,7 @@ export function AccountClient() {
     authError,
     authNotice,
     login,
+    resendVerification,
     register,
     logout,
     refreshProfile,
@@ -343,7 +344,9 @@ export function AccountClient() {
   } = useAccount()
 
   const [mode, setMode] = useState<AuthMode>(() =>
-    resolveInitialAuthMode({ resetToken: resetTokenFromUrl, tab: tabFromUrl })
+    verificationResultFromUrl === "success"
+      ? "login"
+      : resolveInitialAuthMode({ resetToken: resetTokenFromUrl, tab: tabFromUrl })
   )
   const [email, setEmail] = useState(() => emailFromUrl)
   const [password, setPassword] = useState("")
@@ -354,20 +357,19 @@ export function AccountClient() {
   const [phone, setPhone] = useState("")
   const [showPassword, setShowPassword] = useState(false)
   const [showNewPassword, setShowNewPassword] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
-  const [formStatus, setFormStatus] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(() =>
+    verificationResultFromUrl === "invalid"
+      ? "Link weryfikacyjny jest nieprawidłowy lub wygasł."
+      : null
+  )
+  const [formStatus, setFormStatus] = useState<string | null>(() =>
+    verificationResultFromUrl === "success"
+      ? "Adres e-mail potwierdzony. Możesz teraz się zalogować."
+      : null
+  )
   const [resetPending, setResetPending] = useState(false)
   const [verificationToken, setVerificationToken] = useState(verificationTokenFromUrl)
   const [verificationPending, setVerificationPending] = useState(false)
-
-  useEffect(() => {
-    if (verificationResultFromUrl === "success") {
-      setMode("login")
-      setFormStatus("Adres e-mail potwierdzony. Możesz teraz się zalogować.")
-    } else if (verificationResultFromUrl === "invalid") {
-      setFormError("Link weryfikacyjny jest nieprawidłowy lub wygasł.")
-    }
-  }, [verificationResultFromUrl])
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode)
@@ -741,6 +743,17 @@ export function AccountClient() {
                         ? "Wyślij link resetujący"
                         : "Zapisz nowe hasło"}
               </button>
+
+              {mode === "login" && (
+                <button
+                  type="button"
+                  onClick={() => void resendVerification(email, password)}
+                  disabled={isAuthenticating || !email.trim() || !password}
+                  className="w-full text-xs text-neutral-700 hover:text-neutral-950 underline underline-offset-4 disabled:text-neutral-400"
+                >
+                  {isAuthenticating ? "Wysyłanie..." : "Ponów wysyłkę linku weryfikacyjnego"}
+                </button>
+              )}
 
               <div className="pt-2 flex flex-wrap items-center justify-between gap-3 text-xs text-neutral-600">
                 {mode === "login" ? (

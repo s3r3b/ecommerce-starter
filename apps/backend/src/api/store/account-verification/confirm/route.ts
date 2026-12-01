@@ -17,7 +17,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   const verificationService = req.scope.resolve<AccountVerificationModuleService>(
     ACCOUNT_VERIFICATION_MODULE
   )
-  const result = await verificationService.verify(parsed.data.token)
+  const result = await verificationService.verify(parsed.data.token, req.scope)
   if (result !== "verified") {
     res.status(400).json({ message: "Link weryfikacyjny jest nieprawidłowy lub wygasł." })
     return
